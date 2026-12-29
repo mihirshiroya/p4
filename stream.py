@@ -18,7 +18,9 @@ def handle(record, producer):
     for attempt in range(3):
         try:
             flow = Flow.model_validate_json(record.value or b"")
-            return "created" if process(flow) else "duplicate"
+            headers = dict(getattr(record, "headers", None) or [])
+            source = "zeek" if headers.get("source") == b"zeek" else "kafka"
+            return "created" if process(flow, source=source) else "duplicate"
         except (ValidationError, ConflictingEvent) as exc:
             # Preserve the source offset for review, without copying telemetry.
             error = f"{record.topic}:{record.partition}:{record.offset}:{type(exc).__name__}"

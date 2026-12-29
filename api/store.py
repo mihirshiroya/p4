@@ -80,7 +80,7 @@ def detect(flow: Flow):
 
 
 @metrics.track_process
-def process(flow: Flow) -> bool:
+def process(flow: Flow, source: str = "api") -> bool:
     payload = flow.model_dump(mode="json")
     result = None
     for attempt in range(3):
@@ -92,7 +92,7 @@ def process(flow: Flow) -> bool:
                         raise ConflictingEvent("Event ID already has different data")
                     return False
                 if result is None:
-                    result = detect(flow)
+                    result = {**detect(flow), "source": source}
                 event = Event(event_id=flow.id, flow=payload, result=result)
                 db.add(event)
                 db.flush()

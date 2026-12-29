@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ml import Flow, demo, validate_csv
-from . import metrics
+from . import imports, metrics, search
 from .intel import lookup
 from .copilot import investigate
 from .store import Audit, ConflictingEvent, Event, Incident, database, detect, log, process
@@ -91,11 +91,11 @@ def ingest(flow: Flow):
         raise HTTPException(409, str(exc)) from exc
 
 
-def batch(flows, errors):
+def batch(flows, errors, source="batch"):
     accepted = 0
     for flow in flows:
         try:
-            accepted += process(flow)
+            accepted += process(flow, source=source)
         except ConflictingEvent as exc:
             errors.append(f"{flow.id}: {exc}")
     return {"accepted": accepted, "errors": errors}
@@ -103,7 +103,16 @@ def batch(flows, errors):
 
 @router.post("/demo")
 def replay():
-    return batch(demo(), [])
+    return batch(demo(), [], "demo")
+
+
+class Batch(BaseModel):
+    events: list[Flow] = Field(min_length=1, max_length=1000)
+
+
+@router.post("/events/ingest")
+def ingest_batch(body: Batch):
+    return batch(body.events, [])
 
 
 @router.post("/import")
@@ -114,13 +123,18 @@ async def import_csv(request: Request):
             raise HTTPException(413, "CSV exceeds 1 MiB")
         body.extend(chunk)
     try:
-        flows, report = await run_in_threadpool(validate_csv, body.decode("utf-8-sig"))
+        mime = request.headers.get("content-type", "").split(";")[0].lower()
+        source = {"application/vnd.apache.parquet": "parquet", "application/x-ndjson": "zeek"}.get(mime, "csv")
+        if source == "csv":
+            flows, report = await run_in_threadpool(validate_csv, body.decode("utf-8-sig"))
+        else:
+            flows, report = await run_in_threadpool(imports.parse, bytes(body), source)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     errors = [f"Row {item['row']}: {item['error']}" for item in report["errors"]]
     if len(flows) > 1000:
         raise HTTPException(413, "Split into batches of at most 1000 events")
-    return {**report, **await run_in_threadpool(batch, flows, errors)}
+    return {**report, **await run_in_threadpool(batch, flows, errors, source)}
 
 
 def details(incident, history):
@@ -147,8 +161,7 @@ def dashboard(limit: int = Query(500, ge=1, le=1000), offset: int = Query(0, ge=
             .order_by(Event.id.desc()).offset(offset).limit(limit)
         )
         alerts = [
-            {**row.flow, **row.result, "id": row.id, "event_id": row.event_id,
-             "incident_id": row.incident_id} for row in rows
+            search.project(row) for row in rows
         ]
         ids = {alert["incident_id"] for alert in alerts}
         history = history_for(db, ids)
@@ -223,6 +236,7 @@ def report(incident_id: int):
         }
 
 
+router.include_router(search.routes)
 router.add_api_route("/metrics", metrics.expose, methods=["GET"])
 app.include_router(router, prefix="/api/v1")
 app.include_router(router, prefix="/api", include_in_schema=False)

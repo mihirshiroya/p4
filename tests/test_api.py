@@ -119,3 +119,21 @@ def test_metrics_account(client, monkeypatch):
     assert response.status_code == 200
     assert "guard_alerts_total" in response.text
     assert "demo-001" not in response.text
+
+
+def test_search_and_updates(client):
+    import asyncio
+    from api.search import revision, updates
+    start = revision()
+    event = suspicious().model_dump(mode="json")
+    assert client.post("/api/events/ingest", json={"events": [event, event]}).json()["accepted"] == 1
+    assert revision() != start
+    result = client.get("/api/v1/alerts?severity=high&status=open&q=" + event["src_ip"]).json()
+    assert result["total"] == 1 and result["items"][0]["source"] == "batch"
+    assert client.get("/api/events?q=%25").json()["total"] == 0
+    assert client.get("/api/events?offset=1").json()["items"] == []
+    assert client.get("/api/events?end=2020-01-01T00:00:00Z").json()["total"] == 0
+    assert client.get("/api/events?limit=999999").status_code == 422
+    assert asyncio.run(anext(updates())) == f"data: {revision()}\n\n"
+    bad = client.post("/api/import", content=b"bad\n", headers={"content-type": "application/x-ndjson"})
+    assert bad.json()["invalid"] == 1
