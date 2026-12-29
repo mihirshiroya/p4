@@ -14,8 +14,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from ml import Flow, demo, predict, validate_csv
-from .store import Audit, ConflictingEvent, Event, Incident, database, log, process
+from ml import Flow, demo, validate_csv
+from .intel import lookup
+from .store import Audit, ConflictingEvent, Event, Incident, database, detect, log, process
 
 
 @asynccontextmanager
@@ -61,9 +62,20 @@ def health():
     return {"status": "ok"}
 
 
+class Indicator(BaseModel):
+    indicator: str = Field(min_length=1, max_length=253)
+    external: bool = False
+
+
+@router.post("/intelligence")
+def reputation(body: Indicator):
+    return lookup(body.indicator, external=body.external)
+
+
+@router.post("/detections/predict")
 @router.post("/predict")
 def prediction(flow: Flow):
-    return predict(flow)
+    return detect(flow)
 
 
 @router.post("/events")

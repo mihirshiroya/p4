@@ -84,3 +84,15 @@ def test_lifecycle(client):
     assert process(flow.model_copy(update={"id": "third"}))
     reopened, = client.get("/api/dashboard").json()["incidents"]
     assert reopened["status"] == "open" and not reopened["disposition"]
+
+
+def test_intel_ingestion(client):
+    assert client.post("/api/intelligence", json={"indicator": "10.0.0.1"}).json()["status"] == "skipped"
+    payload = suspicious().model_dump(mode="json") | {"protocol": "TCP", "dst_port": 23}
+    result = client.post("/api/v1/detections/predict", json=payload).json()
+    assert result["risk_breakdown"]["rules"] >= 5
+    assert result["inferred_at"] and result["event_id"] == payload["id"]
+    assert client.post("/api/events", json=payload).json()["accepted"] == 1
+    alert = client.get("/api/dashboard").json()["alerts"][0]
+    assert alert["risk_breakdown"] == result["risk_breakdown"]
+    assert alert["intelligence"]["dst_ip"]["status"] == "skipped"

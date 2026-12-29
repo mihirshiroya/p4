@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ml import Flow, predict
+from .intel import enrich
 
 
 class Base(DeclarativeBase):
@@ -73,6 +74,10 @@ class ConflictingEvent(ValueError):
     """An existing event ID cannot be assigned to a different observation."""
 
 
+def detect(flow: Flow):
+    return {**enrich(flow, predict(flow)), "inferred_at": now(), "event_id": flow.id}
+
+
 def process(flow: Flow) -> bool:
     payload = flow.model_dump(mode="json")
     result = None
@@ -85,7 +90,7 @@ def process(flow: Flow) -> bool:
                         raise ConflictingEvent("Event ID already has different data")
                     return False
                 if result is None:
-                    result = predict(flow)
+                    result = detect(flow)
                 event = Event(event_id=flow.id, flow=payload, result=result)
                 db.add(event)
                 db.flush()
