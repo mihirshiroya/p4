@@ -1,0 +1,5 @@
+# Optional, isolated local experiment tracker
+mlflow-skinny==3.19.0
+SQLAlchemy==2.1.10
+alembic==1.20.1
+sqlparse==0.6.1

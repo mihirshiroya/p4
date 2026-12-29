@@ -12,6 +12,7 @@ from .data import SEED, capture, demo
 from .schema import Flow, validate_csv
 
 MODEL_VERSION = "demo-rf-if-v1"
+UNSW_VERSION = "unsw-xgb-if-v1"
 FEATURE_VERSION = "flow-v1"
 ARTIFACT = Path("artifacts") / f"{MODEL_VERSION}-{FEATURE_VERSION}.joblib"
 NAMES = ["duration (s)", "packets", "bytes", "packets/s", "bytes/packet"]

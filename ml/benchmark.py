@@ -13,10 +13,11 @@ from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, classification_report, confusion_matrix
 
-from . import FEATURE_VERSION, NAMES, SEED, features
+from . import FEATURE_VERSION, NAMES, SEED, UNSW_VERSION, features
 from .public_data import DIRECTORY, audit_splits, cic, unsw
+from .registry import profile
 
-VERSION = "unsw-xgb-if-v1"
+VERSION = UNSW_VERSION
 
 
 def fit(train, validation):
@@ -105,6 +106,7 @@ def benchmark(splits, audit, version):
         "model_version": version, "feature_version": FEATURE_VERSION,
         "seed": SEED, "sklearn": sklearn.__version__, "xgboost": xgb.__version__,
         "dataset": audit, "partitions": audit_splits(splits),
+        "training_profile": profile(train[0]),
         "anomaly_threshold": bundle["threshold"],
         "calibrated_classes": [
             name for name, cal in zip(bundle["classes"], bundle["calibration"]) if cal

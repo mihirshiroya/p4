@@ -10,6 +10,7 @@ from sklearn.metrics import average_precision_score, classification_report, conf
 from . import ARTIFACT, FEATURE_VERSION, MODEL_VERSION, features, train
 from .data import CLASSES, SEED, capture, demo
 from .schema import Flow
+from .registry import profile
 
 
 def evaluate(models):
@@ -35,6 +36,7 @@ def evaluate(models):
         }
         report["captures"][["train", "validation", "test"][day]] = audit
         if day == 0:
+            report["training_profile"] = profile(x)
             continue
         probabilities = classifier.predict_proba(x)
         anomaly = -detector.score_samples(x)
