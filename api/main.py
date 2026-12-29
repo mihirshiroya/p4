@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ml import Flow, demo, validate_csv
 from .intel import lookup
+from .copilot import investigate
 from .store import Audit, ConflictingEvent, Event, Incident, database, detect, log, process
 
 
@@ -180,6 +181,18 @@ def audit(actor: str = Depends(authenticate), offset: int = Query(0, ge=0)):
         raise HTTPException(403, "Administrator required")
     with Session(database()) as db:
         return list(db.scalars(select(Audit).order_by(Audit.id.desc()).offset(offset).limit(100)))
+
+
+class Question(BaseModel):
+    question: str = Field(default="Why was this flagged?", max_length=500)
+
+
+@router.post("/incidents/{incident_id}/copilot")
+def copilot(incident_id: int, body: Question):
+    try:
+        return investigate(incident_id, body.question)
+    except LookupError as exc:
+        raise HTTPException(404, "No incident evidence") from exc
 
 
 @router.get("/incidents/{incident_id}/report")

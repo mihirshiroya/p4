@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Run with .venv/bin/python scripts/local-model on x86_64 Linux."""
+import hashlib
+import os
+import platform
+import subprocess
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import httpx
+
+ROOT = Path("artifacts/local")
+GGUF = "ebfd42b196c529c3b692c549585e62cc6e817b5a5aff8375b3724cdfbafa651a"
+SERVER = "ce66708e0961a3999353ad13c195ecf310174562f06e06d685d3e49113a64518"
+
+
+def verify(path, checksum):
+    with path.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != checksum:
+            raise ValueError(f"Unexpected checksum for {path}")
+
+
+def fetch(name, checksum, url):
+    path = ROOT / name
+    if path.exists():
+        verify(path, checksum)
+        return path
+    headers = {}
+    if url.startswith("https://registry-1.docker.io/"):
+        auth = httpx.get("https://auth.docker.io/token",
+                         params={"service": "registry.docker.io", "scope": "repository:ai/qwen3:pull"})
+        headers["Authorization"] = "Bearer " + auth.raise_for_status().json()["token"]
+    with NamedTemporaryFile(dir=ROOT, delete=False) as temp:
+        pending = Path(temp.name)
+        try:
+            with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=120) as res:
+                res.raise_for_status()
+                for chunk in res.iter_bytes():
+                    temp.write(chunk)
+            temp.flush()
+            verify(pending, checksum)
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+    return path
+
+
+if platform.system() != "Linux" or platform.machine() != "x86_64":
+    raise SystemExit("Use an existing OpenAI-compatible loopback service on this platform.")
+ROOT.mkdir(exist_ok=True, parents=True)
+archive = fetch("server.zip", SERVER, "https://github.com/ggml-org/llama.cpp/releases/download/"
+                "b6250/llama-b6250-bin-ubuntu-x64.zip")
+model = fetch("qwen.gguf", GGUF, f"https://registry-1.docker.io/v2/ai/qwen3/blobs/sha256:{GGUF}")
+subprocess.run(["unzip", "-oq", archive, "-d", ROOT], check=True)
+os.execl(ROOT / "build/bin/llama-server", "llama-server", "--host", "127.0.0.1",
+         "--port", os.getenv("COPILOT_PORT", "8080"), "-m", str(model),
+         "-c", "4096", "-t", "2", "--jinja", "--reasoning-budget", "0",
+         "--chat-template-kwargs", '{"enable_thinking":false}', "--log-disable")

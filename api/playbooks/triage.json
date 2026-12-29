@@ -1,0 +1,32 @@
+{
+  "T01": {
+    "title": "Model review",
+    "topics": "why detection flagged explanation anomaly anomalous risk score confidence model false positive",
+    "hypothesis": "An unusual flow may reflect legitimate work outside the model’s training distribution.",
+    "check": "Compare the strongest feature with the expected workload and verify the observation in host logs."
+  },
+  "T02": {
+    "title": "Traffic burst",
+    "topics": "burst packet rate traffic spike short duration packets per second",
+    "hypothesis": "A retry loop or scheduled polling could produce a burst of packets.",
+    "check": "Compare packet rates with normal service intervals and review client retry logs for the same period."
+  },
+  "T03": {
+    "title": "Bulk transfer",
+    "topics": "bulk large file volume transfer bytes data exfiltration export backup",
+    "hypothesis": "A scheduled backup could explain a large transfer.",
+    "check": "Check backup schedules, transfer approvals and expected data volumes with the service owner."
+  },
+  "T04": {
+    "title": "Source history",
+    "topics": "history device source prior earlier similar alerts previous related repeated baseline",
+    "hypothesis": "Address reuse could make unrelated activity appear to come from one device.",
+    "check": "Verify address assignments against asset inventory before linking activity across time."
+  },
+  "T05": {
+    "title": "Incident review",
+    "topics": "next steps investigate response triage uncertainty checks action evidence",
+    "hypothesis": "A planned service change could explain a departure from the usual pattern.",
+    "check": "Review maintenance records and preserve supporting evidence for a human decision."
+  }
+}

@@ -96,3 +96,15 @@ def test_intel_ingestion(client):
     alert = client.get("/api/dashboard").json()["alerts"][0]
     assert alert["risk_breakdown"] == result["risk_breakdown"]
     assert alert["intelligence"]["dst_ip"]["status"] == "skipped"
+
+
+def test_investigation_endpoint(client, monkeypatch):
+    monkeypatch.setenv("COPILOT_PROVIDER", "off")
+    client.post("/api/demo")
+    alert = client.get("/api/dashboard").json()["alerts"][0]
+    path = f"/api/v1/incidents/{alert['incident_id']}/copilot"
+    assert client.post(path, json={}, auth=None).status_code == 401
+    assert client.post(path, json={"question": "?" * 501}).status_code == 422
+    report = client.post(path, json={}).json()
+    assert report["mode"] == "fallback"
+    assert alert["event_id"] in report["draft"]
