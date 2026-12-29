@@ -8,3 +8,9 @@ joblib
 pytest
 httpx
 kafka-python
+pyarrow
+xgboost-cpu
+langgraph
+prometheus-client
+redis
+httpx2
