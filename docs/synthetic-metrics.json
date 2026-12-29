@@ -1,0 +1,106 @@
+{
+  "model_version": "demo-rf-if-v1",
+  "feature_version": "flow-v1",
+  "sklearn": "1.10.0",
+  "seed": 42,
+  "source": "synthetic-v1",
+  "classes": [
+    "benign",
+    "bulk",
+    "burst"
+  ],
+  "anomaly_threshold": 0.5793418428372806,
+  "captures": {
+    "train": {
+      "counts": {
+        "benign": 803,
+        "bulk": 99,
+        "burst": 98
+      },
+      "duplicate_ids": 0,
+      "duplicate_features": 0,
+      "non_finite": 0
+    },
+    "validation": {
+      "counts": {
+        "benign": 318,
+        "bulk": 41,
+        "burst": 41
+      },
+      "duplicate_ids": 0,
+      "duplicate_features": 0,
+      "non_finite": 0,
+      "alerts": 85,
+      "alert_fpr": 0.0220125786163522,
+      "anomaly_fpr": 0.050314465408805034
+    },
+    "test": {
+      "counts": {
+        "benign": 321,
+        "burst": 33,
+        "bulk": 46
+      },
+      "duplicate_ids": 0,
+      "duplicate_features": 0,
+      "non_finite": 0,
+      "alerts": 83,
+      "alert_fpr": 0.021806853582554516,
+      "anomaly_fpr": 0.0529595015576324,
+      "classification": {
+        "benign": {
+          "precision": 0.9936305732484076,
+          "recall": 0.9719626168224299,
+          "f1-score": 0.9826771653543307,
+          "support": 321.0
+        },
+        "bulk": {
+          "precision": 0.8653846153846154,
+          "recall": 0.9782608695652174,
+          "f1-score": 0.9183673469387755,
+          "support": 46.0
+        },
+        "burst": {
+          "precision": 0.9411764705882353,
+          "recall": 0.9696969696969697,
+          "f1-score": 0.9552238805970149,
+          "support": 33.0
+        },
+        "accuracy": 0.9725,
+        "macro avg": {
+          "precision": 0.9333972197404194,
+          "recall": 0.9733068186948723,
+          "f1-score": 0.9520894642967072,
+          "support": 400.0
+        },
+        "weighted avg": {
+          "precision": 0.9745548246246074,
+          "recall": 0.9725,
+          "f1-score": 0.9730166402440632,
+          "support": 400.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          312,
+          7,
+          2
+        ],
+        [
+          1,
+          45,
+          0
+        ],
+        [
+          1,
+          0,
+          32
+        ]
+      ],
+      "average_precision": {
+        "benign": 0.9993435480078121,
+        "bulk": 0.9861031746925997,
+        "burst": 0.993370604729817
+      }
+    }
+  }
+}
