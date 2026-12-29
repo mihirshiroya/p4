@@ -1,5 +1,6 @@
 """CyberGuard's local synthetic baseline."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,11 +18,11 @@ NAMES = ["duration (s)", "packets", "bytes", "packets/s", "bytes/packet"]
 
 
 def features(flow: Flow) -> list[float]:
-    return [
-        flow.duration, flow.packets, flow.bytes,
-        flow.packets / max(flow.duration, 0.001),
-        flow.bytes / flow.packets,
-    ]
+    return numeric_features(flow.duration, flow.packets, flow.bytes)
+
+
+def numeric_features(duration: float, packets: int, size: int) -> list[float]:
+    return [duration, packets, size, packets / max(duration, 0.001), size / packets]
 
 
 def train():
@@ -64,6 +65,12 @@ def _explain(classifier, x, index, medians):
 
 
 def predict(flow: Flow) -> dict:
+    selection = os.getenv("CYBERGUARD_MODEL", "demo")
+    if selection == "unsw":
+        from .benchmark import predict_unsw
+        return predict_unsw(flow)
+    if selection != "demo":
+        raise ValueError("CYBERGUARD_MODEL must be demo or unsw")
     classifier, detector, threshold, medians = _models()
     x = np.asarray(features(flow), dtype=np.float32)
     probabilities = classifier.predict_proba([x])[0]
