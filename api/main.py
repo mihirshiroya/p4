@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ml import Flow, demo, validate_csv
+from . import metrics
 from .intel import lookup
 from .copilot import investigate
 from .store import Audit, ConflictingEvent, Event, Incident, database, detect, log, process
@@ -27,14 +28,17 @@ async def lifespan(app):
 
 
 app = FastAPI(title="CyberGuard", version="1.0", lifespan=lifespan)
+app.middleware("http")(metrics.http_metrics)
 security = HTTPBasic()
 
 
-def authenticate(credentials: HTTPBasicCredentials = Depends(security)):
+def authenticate(request: Request, credentials: HTTPBasicCredentials = Depends(security)):
     role = credentials.username
-    password = os.getenv(f"{role.upper()}_PASSWORD") if role in ("admin", "analyst") else None
+    password = os.getenv(f"{role.upper()}_PASSWORD") if role in ("admin", "analyst", "metrics") else None
     if not password or not secrets.compare_digest(credentials.password.encode(), password.encode()):
         raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Basic"})
+    if role == "metrics" and request.scope["endpoint"] != metrics.expose:
+        raise HTTPException(403, "Metrics only")
     return role
 
 
@@ -219,6 +223,7 @@ def report(incident_id: int):
         }
 
 
+router.add_api_route("/metrics", metrics.expose, methods=["GET"])
 app.include_router(router, prefix="/api/v1")
 app.include_router(router, prefix="/api", include_in_schema=False)
 dist = Path(__file__).resolve().parents[1] / "web" / "dist"

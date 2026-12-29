@@ -9,6 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from ml import Flow, predict
 from .intel import enrich
+from . import metrics
 
 
 class Base(DeclarativeBase):
@@ -75,9 +76,10 @@ class ConflictingEvent(ValueError):
 
 
 def detect(flow: Flow):
-    return {**enrich(flow, predict(flow)), "inferred_at": now(), "event_id": flow.id}
+    return {**enrich(flow, metrics.infer(predict, flow)), "inferred_at": now(), "event_id": flow.id}
 
 
+@metrics.track_process
 def process(flow: Flow) -> bool:
     payload = flow.model_dump(mode="json")
     result = None

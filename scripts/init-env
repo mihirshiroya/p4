@@ -8,3 +8,9 @@ if [ ! -e .env ]; then
     printf '%s=%s\n' "$key" "$password"
   done > .env
 fi
+for key in METRICS_PASSWORD GRAFANA_PASSWORD LEAD_PASSWORD ML_PASSWORD; do
+  if ! grep -q "^${key}=" .env; then
+    password=$(openssl rand -hex 20)
+    printf '%s=%s\n' "$key" "$password" >> .env
+  fi
+done

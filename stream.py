@@ -3,7 +3,8 @@ import argparse
 import os
 import time
 
-from kafka import KafkaConsumer, KafkaProducer
+from kafka import KafkaConsumer, KafkaProducer, TopicPartition
+from api import metrics
 from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
@@ -26,6 +27,7 @@ def handle(record, producer):
         except OperationalError:
             if attempt == 2:
                 raise  # Keep the offset uncommitted during database outages.
+            metrics.retries.inc()
             time.sleep(2 ** attempt)
 
 
@@ -41,6 +43,7 @@ def main():
                 producer.send("flows", flow.model_dump_json().encode(),
                               key=flow.id.encode()).get(timeout=20)
             return
+        metrics.start_worker(int(os.getenv("WORKER_METRICS_PORT", "9101")))
         consumer = KafkaConsumer(
             "flows", bootstrap_servers=BROKER, group_id="guard-v1",
             enable_auto_commit=False, auto_offset_reset="earliest",
@@ -50,6 +53,8 @@ def main():
             for record in consumer:
                 result = handle(record, producer)
                 consumer.commit()
+                partition = TopicPartition(record.topic, record.partition)
+                metrics.record_delivery(record, result, consumer.highwater(partition))
                 print(record.partition, record.offset, result, flush=True)
         finally:
             consumer.close()

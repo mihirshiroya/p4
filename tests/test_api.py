@@ -108,3 +108,14 @@ def test_investigation_endpoint(client, monkeypatch):
     report = client.post(path, json={}).json()
     assert report["mode"] == "fallback"
     assert alert["event_id"] in report["draft"]
+
+
+def test_metrics_account(client, monkeypatch):
+    monkeypatch.setenv("METRICS_PASSWORD", "scrape")
+    auth = ("metrics", "scrape")
+    assert client.get("/api/dashboard", auth=auth).status_code == 403
+    client.post("/api/demo")
+    response = client.get("/api/metrics", auth=auth)
+    assert response.status_code == 200
+    assert "guard_alerts_total" in response.text
+    assert "demo-001" not in response.text
