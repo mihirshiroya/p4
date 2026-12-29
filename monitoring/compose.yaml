@@ -1,0 +1,33 @@
+services:
+  prometheus:
+    image: prom/prometheus:v3.9.1
+    network_mode: host
+    environment:
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?Run scripts/init-env first}
+      API_PORT: ${GUARD_API_PORT:-8000}
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/guard.yml:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$METRICS_PASSWORD" > /tmp/metrics-password
+        unset METRICS_PASSWORD
+        sed "s/API_PORT/$$API_PORT/g" /etc/prometheus/guard.yml > /tmp/prometheus.yml
+        exec /bin/prometheus --config.file=/tmp/prometheus.yml --storage.tsdb.path=/prometheus --web.listen-address=127.0.0.1:9090
+    tmpfs:
+      - /tmp
+  grafana:
+    image: grafana/grafana:12.3.3
+    network_mode: host
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Run scripts/init-env first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboards:/var/lib/grafana/guard:ro

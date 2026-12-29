@@ -1,0 +1,274 @@
+{
+  "title": "CyberGuard operations",
+  "uid": "guard-ops",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Scrape health",
+      "id": 1,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "up",
+          "legendFormat": "{{job}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingest attempts / second",
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by(result)(rate(guard_events_total[1m]))",
+          "legendFormat": "{{result}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingestion to alert commit",
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50,sum by(le)(rate(guard_alert_seconds_bucket[1m])))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(guard_alert_seconds_bucket[1m])))",
+          "legendFormat": "p95",
+          "refId": "B"
+        },
+        {
+          "expr": "histogram_quantile(0.99,sum by(le)(rate(guard_alert_seconds_bucket[1m])))",
+          "legendFormat": "p99",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "SQL and inference latency \u00b7 p95",
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(guard_query_seconds_bucket[1m])))",
+          "legendFormat": "SQL",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95,sum by(le,model)(rate(guard_inference_seconds_bucket[1m])))",
+          "legendFormat": "{{model}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Kafka lag \u00b7 sampled on commit",
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "guard_lag",
+          "legendFormat": "Partition {{partition}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Kafka retries and dead letters \u00b7 last hour",
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "increase(guard_retries_total[1h])",
+          "legendFormat": "Retries",
+          "refId": "A"
+        },
+        {
+          "expr": "increase(guard_deliveries_total{result=\"invalid\"}[1h])",
+          "legendFormat": "Invalid",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Alerts and dispositions \u00b7 last hour",
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(guard_alerts_total[1h]))",
+          "legendFormat": "Alerts",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by(decision)(increase(guard_dispositions_total[1h]))",
+          "legendFormat": "{{decision}}",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP and inference errors / second",
+      "id": 8,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "guard"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "rate(guard_requests_total{status=\"5xx\"}[1m])",
+          "legendFormat": "HTTP 5xx",
+          "refId": "A"
+        },
+        {
+          "expr": "sum by(model)(rate(guard_inference_seconds_count{outcome=\"error\"}[1m]))",
+          "legendFormat": "{{model}}",
+          "refId": "B"
+        }
+      ]
+    }
+  ]
+}

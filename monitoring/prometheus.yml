@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+scrape_configs:
+  - job_name: guard-api
+    metrics_path: /api/metrics
+    basic_auth:
+      username: metrics
+      password_file: /tmp/metrics-password
+    static_configs:
+      - targets: ["127.0.0.1:API_PORT"]
+  - job_name: guard-consumer
+    static_configs:
+      - targets: ["127.0.0.1:9101"]
