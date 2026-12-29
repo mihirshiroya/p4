@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+uv venv --allow-existing --python 3.12 .venv
+uv pip sync --python .venv/bin/python requirements.txt
+.venv/bin/python -m ml
+(cd web && npm ci && npm run build)
+scripts/init-env
+docker compose pull
