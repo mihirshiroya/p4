@@ -1,0 +1,86 @@
+import csv
+import io
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.main import app, process
+from api.store import database
+from ml import demo, predict
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/test.db")
+    monkeypatch.setenv("ANALYST_PASSWORD", "test-analyst")
+    monkeypatch.setenv("ADMIN_PASSWORD", "test-admin")
+    database.cache_clear()
+    with TestClient(app) as c:
+        c.auth = ("analyst", "test-analyst")
+        yield c
+    database().dispose()
+    database.cache_clear()
+
+
+def suspicious():
+    return next(flow for flow in demo() if predict(flow)["risk"] >= 60)
+
+
+def test_permissions_and_contract(client):
+    assert client.get("/health", auth=None).json()["status"] == "ok"
+    assert client.get("/api/dashboard", auth=None).status_code == 401
+    assert client.get("/api/audit").status_code == 403
+    assert client.get("/api/audit", auth=("admin", "test-admin")).status_code == 200
+    assert client.post("/api/demo", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert client.post("/api/predict", json={}).status_code == 422
+    payload = suspicious().model_dump(mode="json")
+    result = client.post("/api/v1/predict", json=payload).json()
+    assert result["risk"] >= 60
+    assert {"label", "anomaly", "model_version", "feature_version", "confidence"} <= result.keys()
+    assert client.get("/api/dashboard").json()["events"] == 0
+
+
+def test_replay_and_csv(client):
+    assert client.post("/api/demo").json()["accepted"] == len(demo())
+    dashboard = client.get("/api/dashboard").json()
+    assert dashboard["alerts"] and dashboard["incidents"]
+    assert client.post("/api/demo").json()["accepted"] == 0
+    assert client.get("/api/dashboard").json() == dashboard
+    assert client.post("/api/import", content="bad").status_code == 422
+    assert client.post("/api/import", content="x" * 1048577).status_code == 413
+    buf = io.StringIO()
+    row = suspicious().model_dump(mode="json") | {"id": "csv"}
+    writer = csv.DictWriter(buf, fieldnames=row.keys())
+    writer.writeheader()
+    writer.writerows([row, row, row | {"dst_port": -1}])
+    report = client.post("/api/import", content=buf.getvalue()).json()
+    assert report["accepted"] == report["duplicates"] == report["invalid"] == 1
+    assert "dst_port" in report["errors"][0]
+
+
+def test_lifecycle(client):
+    flow = suspicious()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sum(pool.map(process, [flow] * 3)) == 1
+    row = flow.model_dump(mode="json")
+    assert client.post("/api/events", json=row | {"bytes": flow.bytes + 1}).status_code == 409
+    assert client.post("/api/events", json=row | {"id": "second"}).json()["accepted"] == 1
+    data = client.get("/api/dashboard").json()
+    assert len(data["alerts"]) == 2
+    incident, = data["incidents"]
+    path = f"/api/incidents/{incident['id']}"
+    assert client.patch(path, json={"status": "closed"}).status_code == 422
+    patch = {"status": "investigating", "assignee": "Ada"}
+    updated = client.patch(path, json=patch).json()
+    assert updated["assignee"] == "Ada" and updated["status"] == "investigating"
+    report = client.get(path + "/report").json()
+    assert {flow.id, "second", "Triage §1 · api/TRIAGE.md"} == set(report["references"])
+    assert "unknown" in report["summary"]
+    assert client.get("/api/incidents/999/report").status_code == 404
+    closed = client.patch(path, json={"status": "closed", "disposition": "benign"}).json()
+    assert closed["status"] == "closed"
+    assert any("analyst" in entry and "benign" in entry for entry in closed["history"])
+    assert process(flow.model_copy(update={"id": "third"}))
+    reopened, = client.get("/api/dashboard").json()["incidents"]
+    assert reopened["status"] == "open" and not reopened["disposition"]
