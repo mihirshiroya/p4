@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+umask 077
+if [ ! -e .env ]; then
+  set -C
+  for key in POSTGRES_PASSWORD ADMIN_PASSWORD ANALYST_PASSWORD; do
+    password=$(openssl rand -hex 20)
+    printf '%s=%s\n' "$key" "$password"
+  done > .env
+fi
