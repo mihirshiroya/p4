@@ -120,3 +120,21 @@ def process(flow: Flow, source: str = "api") -> bool:
             # Restart the whole transaction to see that writer's committed row.
             if attempt == 2:
                 raise
+
+
+class CaseFile(Base):
+    """Separate table so existing incidents keep their original schema."""
+    __tablename__ = "case_files"
+    incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id"), primary_key=True)
+    severity: Mapped[str] = mapped_column(default="auto")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+
+
+class Entry(Base):
+    __tablename__ = "case_entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    incident_id: Mapped[int] = mapped_column(ForeignKey("incidents.id"), index=True)
+    kind: Mapped[str]
+    author: Mapped[str]
+    created: Mapped[str] = mapped_column(default=now)
+    text: Mapped[str]

@@ -1,13 +1,13 @@
 """CyberGuard demo HTTP service. Run behind TLS outside a local lab."""
 import os
-import secrets
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, text
@@ -15,10 +15,11 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from ml import Flow, demo, validate_csv
-from . import imports, metrics, search
+from .access import admin, authenticate, cache
+from . import access, imports, metrics, search
 from .intel import lookup
 from .copilot import investigate
-from .store import Audit, ConflictingEvent, Event, Incident, database, detect, log, process
+from .store import Audit, CaseFile, Entry, ConflictingEvent, Event, Incident, database, detect, log, process
 
 
 @asynccontextmanager
@@ -29,20 +30,13 @@ async def lifespan(app):
 
 app = FastAPI(title="CyberGuard", version="1.0", lifespan=lifespan)
 app.middleware("http")(metrics.http_metrics)
-security = HTTPBasic()
-
-
-def authenticate(request: Request, credentials: HTTPBasicCredentials = Depends(security)):
-    role = credentials.username
-    password = os.getenv(f"{role.upper()}_PASSWORD") if role in ("admin", "analyst", "metrics") else None
-    if not password or not secrets.compare_digest(credentials.password.encode(), password.encode()):
-        raise HTTPException(401, "Invalid credentials", headers={"WWW-Authenticate": "Basic"})
-    if role == "metrics" and request.scope["endpoint"] != metrics.expose:
-        raise HTTPException(403, "Metrics only")
-    return role
-
-
 router = APIRouter(dependencies=[Depends(authenticate)])
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, error):
+    return JSONResponse({"detail": [{"loc": item["loc"], "type": item["type"]}
+                                     for item in error.errors()[:25]]}, status_code=422)
 
 
 @app.middleware("http")
@@ -50,11 +44,23 @@ async def secure(request: Request, call_next):
     if request.method in ("POST", "PATCH") and request.headers.get("sec-fetch-site") in (
         "same-site", "cross-site"
     ):
-        from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "Cross-origin write denied"}, status_code=403)
+    if request.method in {"POST", "PATCH", "PUT"}:
+        if request.headers.get("origin") and request.headers["origin"] != str(request.base_url).rstrip("/"):
+            if request.headers.get("sec-fetch-site") != "same-origin":
+                return JSONResponse({"detail": "Cross-origin write denied"}, status_code=403)
+        if request.headers.get("content-length") is None:
+            return JSONResponse({"detail": "Content length required"}, status_code=411)
+        if int(request.headers["content-length"]) > 1048576:
+            return JSONResponse({"detail": "Request exceeds 1 MiB"}, status_code=413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    if request.url.path == "/":
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"
+        )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -137,11 +143,36 @@ async def import_csv(request: Request):
     return {**report, **await run_in_threadpool(batch, flows, errors, source)}
 
 
-def details(incident, history):
+@router.get("/models")
+def models():
+    from ml.registry import status
+    return status()
+
+
+@router.get("/health")
+def ready():
+    health()
+    url = os.getenv("REDIS_URL")
+    if url and not cache(url).ping():
+        raise HTTPException(503, "Quota store unavailable")
+    return {"status": "ok", "database": "ok", "quota": "redis" if url else "memory"}
+
+
+def extras(db, ids):
+    values = {i: dict(tags=[], severity="auto", notes=[], decisions=[]) for i in ids}
+    for case in db.scalars(select(CaseFile).where(CaseFile.incident_id.in_(ids))):
+        values[case.incident_id].update(tags=case.tags, severity=case.severity)
+    for row in db.scalars(select(Entry).where(Entry.incident_id.in_(ids)).order_by(Entry.id)):
+        values[row.incident_id][row.kind].append(
+            dict(text=row.text, author=row.author, created=row.created))
+    return values
+
+
+def details(incident, history, fields):
     return dict(
         id=incident.id, title=f"{incident.category} · {incident.source}",
         status=incident.status, assignee=incident.assignee,
-        disposition=incident.disposition, history=history,
+        disposition=incident.disposition, history=history, **fields,
     )
 
 
@@ -166,11 +197,50 @@ def dashboard(limit: int = Query(500, ge=1, le=1000), offset: int = Query(0, ge=
         ids = {alert["incident_id"] for alert in alerts}
         history = history_for(db, ids)
         incidents = db.scalars(select(Incident).where(Incident.id.in_(ids)).order_by(Incident.id.desc()))
+        fields = extras(db, ids)
         return {"events": count, "alerts": alerts,
-                "incidents": [details(row, history[row.id]) for row in incidents]}
+                "incidents": [details(row, history[row.id], fields[row.id]) for row in incidents]}
+
+
+def one(db, incident_id, lock=False):
+    incident = db.get(Incident, incident_id, with_for_update=lock)
+    if incident is None:
+        raise HTTPException(404, "Unknown incident")
+    return incident
+
+
+def current(db, incident):
+    key = incident.id
+    return details(incident, history_for(db, [key])[key], extras(db, [key])[key])
+
+
+@router.get("/incidents/{incident_id}")
+def detail(incident_id: int):
+    with Session(database()) as db:
+        info = current(db, one(db, incident_id))
+        events = db.scalars(select(Event).filter_by(incident_id=incident_id).order_by(Event.id.desc()).limit(100))
+        return {**info, "evidence": [search.project(row) for row in events]}
+
+
+class Decision(BaseModel):
+    text: str = Field(pattern=r"^[^\r\n]*\S[^\r\n]*$", max_length=500)
+
+
+@router.post("/incidents/{incident_id}/decisions")
+def decision(incident_id: int, change: Decision, request: Request, actor: str = Depends(authenticate)):
+    if request.state.role not in {"lead", "admin"}:
+        raise HTTPException(403, "Lead review required")
+    with Session(database()) as db, db.begin():
+        incident = one(db, incident_id, True)
+        db.add(Entry(incident_id=incident_id, author=actor, text=change.text, kind="decisions"))
+        log(db, incident, actor, "Recorded response decision")
+        return current(db, incident)
 
 
 class Update(BaseModel):
+    severity: Literal["auto", "low", "medium", "high", "critical"] = "auto"
+    note: str = Field(default="", max_length=500, pattern=r"^[^\r\n]*$")
+    tags: list[Annotated[str, Field(pattern=r"^[a-zA-Z0-9_ .-]{1,40}$")]] = Field(default_factory=list, max_length=12)
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     status: Literal["open", "investigating", "closed"] = "open"
     assignee: str = Field(default="", max_length=80, pattern=r"^[^\r\n]*$")
@@ -180,22 +250,28 @@ class Update(BaseModel):
 @router.patch("/incidents/{incident_id}")
 def update(incident_id: int, change: Update, actor: str = Depends(authenticate)):
     with Session(database()) as db, db.begin():
-        incident = db.get(Incident, incident_id, with_for_update=True)
-        if incident is None:
-            raise HTTPException(404, "Unknown incident")
-        for key, value in change.model_dump(exclude_unset=True).items():
+        incident = one(db, incident_id, True)
+        if change.note:
+            db.add(Entry(incident_id=incident_id, author=actor, text=change.note, kind="notes"))
+            log(db, incident, actor, "Added note")
+        metadata = change.model_fields_set & {"severity", "tags"}
+        if metadata:
+            case = db.get(CaseFile, incident_id) or CaseFile(incident_id=incident_id)
+            db.add(case)
+            for field in sorted(metadata):
+                setattr(case, field, getattr(change, field))
+                log(db, incident, actor, f"{field} → {getattr(change, field)}")
+        for key, value in change.model_dump(exclude_unset=True, exclude={"tags", "severity", "note"}).items():
             if getattr(incident, key) != value:
                 setattr(incident, key, value)
                 log(db, incident, actor, f"{key} → {value or 'cleared'}")
         if incident.status == "closed" and not incident.disposition:
             raise HTTPException(422, "A disposition is required to close an incident")
-        return details(incident, history_for(db, [incident_id])[incident_id])
+        return current(db, incident)
 
 
 @router.get("/audit")
-def audit(actor: str = Depends(authenticate), offset: int = Query(0, ge=0)):
-    if actor != "admin":
-        raise HTTPException(403, "Administrator required")
+def audit(actor: str = Depends(admin), offset: int = Query(0, ge=0)):
     with Session(database()) as db:
         return list(db.scalars(select(Audit).order_by(Audit.id.desc()).offset(offset).limit(100)))
 
@@ -236,6 +312,7 @@ def report(incident_id: int):
         }
 
 
+router.include_router(access.routes)
 router.include_router(search.routes)
 router.add_api_route("/metrics", metrics.expose, methods=["GET"])
 app.include_router(router, prefix="/api/v1")

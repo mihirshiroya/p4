@@ -137,3 +137,42 @@ def test_search_and_updates(client):
     assert asyncio.run(anext(updates())) == f"data: {revision()}\n\n"
     bad = client.post("/api/import", content=b"bad\n", headers={"content-type": "application/x-ndjson"})
     assert bad.json()["invalid"] == 1
+
+
+def test_lead_and_accounts(client, monkeypatch):
+    client.post("/api/demo")
+    i = client.get("/api/dashboard").json()["incidents"][0]["id"]
+    path = f"/api/incidents/{i}"
+    assert client.get("/api/me").json()["role"] == "analyst"
+    patch = {"tags": ["Review"], "note": "Check with IT", "severity": "critical"}
+    case = client.patch(path, json=patch).json()
+    assert case["tags"] == ["Review"] and case["severity"] == "critical"
+    assert case["notes"][0]["author"] == "analyst"
+    decision = {"text": "Escalate for review"}
+    assert client.post(path + "/decisions", json=decision).status_code == 403
+    account = {"name": "ada", "role": "lead", "password": "password-for-test-only"}
+    admin = ("admin", "test-admin")
+    assert client.post("/api/users", json=account).status_code == 403
+    assert client.post("/api/users", json=account, auth=admin).status_code == 200
+    assert account["password"] not in client.get("/api/users", auth=admin).text
+    denied = client.post("/api/users", json=account | {"password": "redacted12"}, auth=admin)
+    assert denied.status_code == 422 and "redacted12" not in denied.text
+    lead = ("ada", account.pop("password"))
+    assert client.post(path + "/decisions", json=decision, auth=lead).is_success
+    details = client.get(path).json()
+    assert details["decisions"][0]["author"] == "ada" and details["evidence"]
+    assert client.post("/api/users", json=account | {"enabled": False}, auth=admin).is_success
+    assert client.get(path, auth=lead).status_code == 401
+    monkeypatch.setenv("ML_PASSWORD", "engineer")
+    assert client.get(path, auth=("ml", "engineer")).status_code == 403
+    data = client.get("/api/models", auth=("ml", "engineer")).json()
+    assert data["active"] and data["drift"]["sample_size"] == 8
+    assert len(client.get("/api/system-log", auth=admin).json()) == 2
+
+
+def test_rate_limit(client, monkeypatch):
+    from api import access
+    monkeypatch.setattr(access, "_windows", {})
+    for _ in range(12):
+        assert client.post("/api/intelligence", json={"indicator": "example.test"}).is_success
+    assert client.post("/api/intelligence", json={"indicator": "example.test"}).status_code == 429

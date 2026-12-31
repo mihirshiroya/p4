@@ -3,5 +3,6 @@ set -eu
 set -a
 . ./.env
 set +a
+export REDIS_URL="${REDIS_URL-redis://127.0.0.1:6379/0}"
 export DATABASE_URL="postgresql+psycopg://guard:$POSTGRES_PASSWORD@127.0.0.1/guard"
 exec .venv/bin/python "$@"
