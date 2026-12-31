@@ -1,0 +1,51 @@
+x-app: &app
+  image: cyberguard:local
+  pull_policy: never
+  network_mode: host
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+x-storage: &storage
+  DATABASE_URL: postgresql+psycopg://guard:${POSTGRES_PASSWORD:?Run scripts/init-env first}@127.0.0.1/guard
+
+services:
+  api:
+    <<: *app
+    build: .
+    command: ["python", "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", "${GUARD_API_PORT:-8000}", "--no-access-log"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    environment:
+      <<: *storage
+      REDIS_URL: redis://127.0.0.1:6379/0
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD:?Run scripts/init-env first}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run scripts/init-env first}
+      LEAD_PASSWORD: ${LEAD_PASSWORD:?Run scripts/init-env first}
+      ML_PASSWORD: ${ML_PASSWORD:?Run scripts/init-env first}
+      METRICS_PASSWORD: ${METRICS_PASSWORD:?Run scripts/init-env first}
+      COPILOT_PROVIDER: ${COPILOT_PROVIDER:-off}
+      COPILOT_PORT: ${COPILOT_PORT:-8080}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${GUARD_API_PORT:-8000}/health',timeout=3)"]
+      interval: 10s
+      start_period: 45s
+      retries: 6
+  worker:
+    <<: *app
+    command: ["python", "stream.py", "consume"]
+    depends_on:
+      api: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    environment:
+      <<: *storage
+      WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9101}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:${WORKER_METRICS_PORT:-9101}/metrics',timeout=3)"]
+      interval: 10s
+      start_period: 45s
+      retries: 6
